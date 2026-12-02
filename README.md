@@ -35,6 +35,8 @@ ros2 launch pan_base hardware.launch.py serial_port:=/dev/ttyUSB0
 
 现有反馈帧发送车体解算速度、三轴 IMU 和航向角。逐轮转速需要扩展固件反馈或从下位机单独采集。实车 `/odom` 来自轮式解算，松土滑转和端到端车身响应验证需另有独立地速参考。IMU 和里程计的时间戳为主机收帧时间，正式辨识时同时记录外部地速来源与对时方式。
 
+本机 WSL 的虚拟串口测试已通过 `ros2 topic pub` 和 Cyclone DDS 下的 `rclpy` 发布两种方式。若 WSL 中的自写节点能发现话题但收不到数据，可在安装了 Cyclone DDS 的环境中给桥接、上层节点和录包终端统一设置 `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp`，并使用同一 `ROS_DOMAIN_ID`。
+
 ```bash
 mkdir -p bags
 ros2 bag record -o bags/flat_step_01 \
