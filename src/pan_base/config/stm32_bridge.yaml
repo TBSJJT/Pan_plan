@@ -1,0 +1,48 @@
+stm32_bridge:
+  ros__parameters:
+    port: /dev/ttyUSB0
+    baud: 115200
+
+    cmd_vel_topic: /cmd_vel
+    odom_topic: /odom
+    imu_topic: /imu/data_raw
+
+    odom_frame: odom
+    base_frame: base_footprint
+    imu_frame: imu_link
+    publish_odom_tf: true
+
+    tx_rate: 50.0
+    cmd_timeout: 0.5
+    feedback_timeout: 0.5
+    reconnect_period: 1.0
+    startup_delay: 0.2
+    startup_stop_frames: 5
+
+    # 首轮低速试验的软件限幅。按样车的制动与转向测试核对。
+    max_linear_x: 0.30
+    max_linear_y: 0.0
+    max_angular_z: 0.60
+
+    accel_lsb_per_g: 4096.0
+    gyro_lsb_per_dps: 131.0
+    # odom yaw 直接使用 STM32 反馈的绝对航向，不在 ROS 端重复积分。
+    # 此参数只决定 odom.twist.twist.angular.z 使用 IMU 还是轮速解算值。
+    use_imu_wz_for_twist: true
+
+    # ROS 规定逆时针为正。
+    # 若逆时针转动时 yaw 减小，改成 -1.0。
+    imu_z_sign: 1.0
+
+    # 下位机已完成零偏标定，因此保持 0.0。
+    gyro_z_offset_radps: 0.0
+
+    # 静止角速度死区，只过滤小抖动，不是二次标定。
+    gyro_z_deadband: 0.02
+
+    # 每秒打印一次完整状态
+    status_period: 1.0
+    print_imu_raw: false
+
+    debug_tx: false
+    debug_rx: false
