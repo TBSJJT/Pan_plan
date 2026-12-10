@@ -1,0 +1,34 @@
+{
+  "indoor_test": {
+    "narx_rmse_sr": 0.28300991654396057,
+    "narx_rmse_sl": 0.3182578682899475,
+    "narx_rmse_s_avg": 0.30063389241695404,
+    "narx_rmse_beta_deg": 2.500274896621704,
+    "narx_high_slip_rmse": 0.3583846986293793,
+    "gru_rmse_sr": 0.04167453572154045,
+    "gru_rmse_sl": 0.04269273951649666,
+    "gru_rmse_s_avg": 0.042183637619018555,
+    "gru_rmse_beta_deg": 0.5341903567314148,
+    "gru_high_slip_rmse": 0.044734179973602295
+  },
+  "outdoor_zeroshot": {
+    "narx_rmse_sr": 0.12706191837787628,
+    "narx_rmse_sl": 0.1955399215221405,
+    "narx_rmse_s_avg": 0.1613009199500084,
+    "narx_rmse_beta_deg": 1.568926215171814,
+    "narx_high_slip_rmse": 0.1710650622844696,
+    "gru_rmse_sr": 0.06214922294020653,
+    "gru_rmse_sl": 0.07897254079580307,
+    "gru_rmse_s_avg": 0.0705608818680048,
+    "gru_rmse_beta_deg": 1.4333763122558594,
+    "gru_high_slip_rmse": 0.07249750941991806
+  },
+  "onnx_benchmark": {
+    "narx_onnx_max_diff": 6.705522537231445e-08,
+    "gru_onnx_max_diff": 1.1920928955078125e-07,
+    "narx_cpu_latency_ms": 0.006437807499992232,
+    "gru_cpu_latency_ms": 0.013926533499997618,
+    "narx_size_kb": 2.490234375,
+    "gru_size_kb": 18.0927734375
+  }
+}

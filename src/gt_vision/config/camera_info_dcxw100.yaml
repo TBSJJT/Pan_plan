@@ -1,0 +1,28 @@
+# DCXW100 1280x720 相机内参标定占位模板（90~110 deg 低畸变镜头标称初值）
+# 正式采集前请运行：ros2 run gt_vision calibrate_checkerboard --device 0 --out ...
+image_width: 1280
+image_height: 720
+camera_name: dcxw100_overhead
+camera_matrix:
+  rows: 3
+  cols: 3
+  data: [720.0, 0.0, 640.0,
+         0.0, 720.0, 360.0,
+         0.0, 0.0, 1.0]
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data: [0.0, 0.0, 0.0, 0.0, 0.0]
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data: [1.0, 0.0, 0.0,
+         0.0, 1.0, 0.0,
+         0.0, 0.0, 1.0]
+projection_matrix:
+  rows: 3
+  cols: 4
+  data: [720.0, 0.0, 640.0, 0.0,
+         0.0, 720.0, 360.0, 0.0,
+         0.0, 0.0, 1.0, 0.0]

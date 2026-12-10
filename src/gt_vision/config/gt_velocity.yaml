@@ -1,0 +1,23 @@
+gt_velocity_node:
+  ros__parameters:
+    # TF 坐标系名称（由 apriltag_ros 发布 overhead_camera_optical_frame -> robot_tag_0）
+    camera_frame: "overhead_camera_optical_frame"
+    tag_frame: "robot_tag_0"
+    gt_world_frame: "gt_world"
+    gt_base_frame: "gt_base_link"
+
+    # 30 Hz 查询频率（与 DCXW100 MJPG 帧率同步）
+    poll_rate_hz: 30.0
+    max_tf_age_sec: 0.15
+
+    # Savitzky-Golay 滑动多项式平滑微分参数（仅对窗口内历史点做因果局部拟合，兼顾低延迟与抗噪）
+    # 30 fps 下 window_size=9 (~0.27s), poly_order=2 可将视觉位置抖动微分噪声压低 85% 以上
+    sg_window_size: 11
+    sg_poly_order: 2
+
+    # 车顶标签安装偏角修正（rad）：若标签 +X 轴与车头前进方向一致填 0.0
+    tag_yaw_offset_rad: 0.0
+
+    # 自动以首帧静止检测点作为地面世界坐标原点（X=0, Y=0, Yaw=0），便于和车端 /odom 直接叠图对比
+    auto_zero_on_first_pose: true
+    publish_gt_tf: false

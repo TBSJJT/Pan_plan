@@ -1,0 +1,21 @@
+# apriltag_ros 节点配置：车顶 10x10 cm 哑光纸 tag36h11 (ID=0)
+# 注意：严禁过塑防反光；打印后实测黑色方块外边长填入 size (单位: m)。
+/**:
+  ros__parameters:
+    image_transport: raw
+    family: 36h11
+    size: 0.100          # 车顶 AprilTag 黑色外框边长 10.0 cm
+    max_hamming: 0       # 严格零误检
+    profile: false
+    detector:
+      threads: 2
+      decimate: 1.0      # 1280x720 下不降采样，保留亚像素角点精度
+      blur: 0.0
+      refine: true       # 开启边缘亚像素精修
+      sharpening: 0.25
+      debug: false
+    pose_estimation_method: "pnp"
+    tag:
+      ids: [0]
+      frames: ["robot_tag_0"]
+      sizes: [0.100]
