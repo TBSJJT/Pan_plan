@@ -348,6 +348,7 @@ def main() -> None:
     m_in, rolls_in = evaluate_models(test_in_eps, narx, gru, narx_mean, narx_std, gru_mean, gru_std)
     m_out, rolls_out = evaluate_models(test_out_eps, narx, gru, narx_mean, narx_std, gru_mean, gru_std)
     bench = export_and_benchmark_onnx(narx, gru, out_dir)
+    torch.save(gru.state_dict(), out_dir / "gru_indoor_pretrained.pt")
 
     scaler_cfg = {
         "dt": 0.02,

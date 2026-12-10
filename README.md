@@ -1,44 +1,52 @@
 # Pan_plan：农田四驱底盘滑移率在线估计与抗滑控制（ROS2 Humble）
 
-本仓库为面向 RK3588（Ubuntu 22.04 + ROS2 Humble）与 PC（WSL2 Ubuntu 22.04 + ROS2 Humble）的上位机核心工作空间，在原有 `ROS2_STUDY` 雷达建图与 Nav2 导航框架基础上，升级适配 **100 mm 橡胶胎四驱滑移转向底盘**、**STM32 协议 v2（230400 bps / 100 Hz / CRC16）** 以及后续滑移估计与 ASMC 抗滑控制。
+本仓库为面向 **RK3588（Ubuntu 22.04 + ROS2 Humble）** 与 **PC（WSL2 Ubuntu 22.04 + ROS2 Humble）** 的完整上位机工程，覆盖从底层串口协议 v2、激光雷达 SLAM/Nav2 导航、PC 端俯拍 AprilTag 真值采集、离线对时与 PyTorch/ONNX 训练，到 RK3588 50 Hz 端侧抗滑闭环与室外大车迁移的全链路。
 
-## 工作空间结构
+## 仓库目录结构
 
-| 路径 | 功能说明 |
-| :--- | :--- |
-| `src/delivery_base` | STM32 协议 v2 串口桥接（100 Hz 四轮累计编码器测速、STM32 硬件时钟同步、双里程计 `/odom` & `/odom/raw`、`/wheel_states`、`/imu/data_raw` & `/imu/data`、`/cmd_vel` & `/cmd_wheel_speeds`） |
-| `src/delivery_description` | 100 mm 橡胶胎 URDF/Xacro 模型与传感器坐标系（`base_footprint -> base_link -> laser_link / imu_link`） |
-| `src/delivery_bringup` | 实车顶层启动入口（`hardware` / `slam` / `nav` 模式，默认串口 `230400 bps`） |
-| `src/delivery_mapping` | SLAM Toolbox 实时建图配置与启动 |
-| `src/delivery_navigation` | AMCL 定位 + Nav2 路径规划与选点导航配置 |
-| `src/vendor/lslidar_*` | 雷神激光雷达驱动与消息包 |
-| `docs/` | 课题设计交接文档、仓库审计与协议 v2 标定手册 |
+| 路径 | 阶段 | 功能说明 |
+| :--- | :---: | :--- |
+| `src/delivery_base` | Phase 1 | STM32 协议 v2（230400 bps / 100 Hz / CRC16）串口桥接、四轮累计编码器测速、双里程计 `/odom` & `/odom/raw`、`/wheel_states`、`/cmd_wheel_speeds` |
+| `src/delivery_description` | Phase 1 | 100 mm 橡胶胎 URDF/Xacro 模型与传感器坐标链 |
+| `src/delivery_bringup` | Phase 1 | 顶层启动入口（`hardware` / `slam` / `nav`） |
+| `src/delivery_mapping` / `delivery_navigation` / `vendor/lslidar_*` | Phase 1 | 雷神激光雷达驱动、SLAM Toolbox 建图与 Nav2 选点导航 |
+| `src/gt_vision` | Phase 3 | **仅 PC 端**：DCXW100 (720P@30fps MJPG) + `apriltag_ros` (`tag36h11`) + Savitzky-Golay `gt_velocity_node`（发布 `/gt/pose`, `/gt/twist`, `/gt/odom`） |
+| `training/` | Phase 3/5 | `extract_bag_to_csv.py`（互相关对时 + 真值滑移率）、`features.py`（Froude 无量纲特征）、`train_and_export.py`（NARX & IMU-GRU 训练与 ONNX 导出）、`eval_closed_loop_bag.py`、`few_shot_finetune.py` |
+| `src/slip_estimator` | Phase 4/5 | RK3588 50 Hz ONNX Runtime（CPU FP32）滑移估计节点（发布 `/slip_est` 与 `/slip_est/latency_ms`，室内/室外 YAML 一键切换） |
+| `src/asmc_controller` | Phase 4/5 | RK3588 50 Hz 反步法 + 速度级 ASMC 抗滑控制器（支持 `circle` / `figure8` / `nav2_plan` 及 `enable_slip_comp` A/B 对比开关） |
+| `docs/` | 全阶段 | 交接文档、仓库审计、协议 v2 标定手册、Phase 3 采集与训练指南 |
 
-## 在 RK3588 / WSL2 上编译与运行
+## 在 RK3588 上克隆与编译
 
 ```bash
 git clone https://github.com/TBSJJT/Pan_plan.git
 cd Pan_plan
+pip3 install onnxruntime pyserial
 source /opt/ros/humble/setup.bash
 colcon build --symlink-install
 source install/setup.bash
-
-# 1. 仅启动底盘 + 激光雷达（数据采集与抗滑闭环控制）
-ros2 launch delivery_bringup hardware.launch.py serial_port:=/dev/ttyUSB0 enable_lidar:=false
-
-# 2. 启动激光雷达建图（SLAM）
-ros2 launch delivery_bringup delivery_robot.launch.py mode:=slam serial_port:=/dev/ttyUSB0 enable_rviz:=false
-
-# 3. 启动已有地图导航（Nav2 选点执行）
-ros2 launch delivery_bringup delivery_robot.launch.py mode:=nav serial_port:=/dev/ttyUSB0 enable_rviz:=false
 ```
 
-## 核心话题接口（100 Hz）
+## 常用启动命令
 
-- `/wheel_states` (`sensor_msgs/JointState`): 四轮累计转角 (rad)、滑动窗口差分角速度 (rad/s)、PI 目标角速度 (rad/s)
-- `/imu/data_raw` 与 `/imu/data` (`sensor_msgs/Imu`): ICM20602 国际单位制三轴加速度、零偏校正角速度与 Mahony 航向
-- `/odom/raw` (`nav_msgs/Odometry`): 无滑移补偿纯轮速+IMU 基线里程计
-- `/odom` (`nav_msgs/Odometry`): 主控里程计（订阅 `/slip_est` 时自动叠加纵向滑移率与侧偏角补偿）
-- `/cmd_vel` (`geometry_msgs/Twist`): 车体速度指令（协议 v2 `0x10`）
-- `/cmd_wheel_speeds` (`std_msgs/Float64MultiArray`): 左右侧直接目标线速度 `[v_left, v_right]`（协议 v2 `0x11`，供 ASMC 使用）
-- `/slip_est` (`geometry_msgs/Vector3Stamped`): 在线滑移估计输入 `[s_r, s_l, beta_rad]`
+```bash
+# 1. 仅底盘串口联调（蓝牙手驾采数据或检查 /wheel_states /imu/data_raw /odom）
+ros2 launch delivery_bringup hardware.launch.py serial_port:=/dev/ttyUSB0 enable_lidar:=false
+
+# 2. PC 端俯拍真值采集（仅在接 DCXW100 摄像头的 PC/WSL2 运行）
+ros2 launch gt_vision gt_overhead.launch.py video_device:=/dev/video0
+
+# 3. RK3588 室内抗滑闭环对比实验（圆形 / 8字形；有补偿 vs 无补偿）
+ros2 launch asmc_controller antislip_closed_loop.launch.py path_source:=circle enable_slip_comp:=true
+ros2 launch asmc_controller antislip_closed_loop.launch.py path_source:=circle enable_slip_comp:=false
+ros2 launch asmc_controller antislip_closed_loop.launch.py path_source:=figure8 enable_slip_comp:=true
+
+# 4. 雷达建图 / Nav2 规划路径 + ASMC 抗滑跟踪
+ros2 launch delivery_bringup delivery_robot.launch.py mode:=slam serial_port:=/dev/ttyUSB0 enable_rviz:=false
+ros2 launch asmc_controller antislip_closed_loop.launch.py path_source:=nav2_plan enable_slip_comp:=true
+
+# 5. Phase 5 室外较大底盘迁移（仅切换 env:=outdoor 参数集，零代码改动）
+ros2 launch asmc_controller antislip_closed_loop.launch.py env:=outdoor path_source:=circle
+```
+
+> **注意**：`src/slip_estimator/models/` 中当前附带的 `.onnx` 为合成数据干跑验证占位权重；正式实车实验前请先按 `docs/phase3_data_capture_guide.md` 采集实车 `ros2 bag` 重新训练并替换模型文件。

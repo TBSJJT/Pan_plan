@@ -1,0 +1,20 @@
+# Phase 5 室外较大底盘零样本/微调迁移参数模板（仅修改几何尺寸与模型路径，零源码改动）
+slip_estimator_node:
+  ros__parameters:
+    model_type: "gru"
+    model_path: ""
+    scaler_path: ""
+
+    # 室外大车实测几何参数（按实际车辆修改）
+    wheel_radius_m: 0.140
+    track_width_m: 0.650
+    skid_steer_chi: 1.10
+
+    rate_hz: 50.0
+    min_moving_speed_mps: 0.08
+    output_ema_alpha: 0.70
+
+    wheel_states_topic: "/wheel_states"
+    imu_topic: "/imu/data_raw"
+    slip_est_topic: "/slip_est"
+    latency_topic: "/slip_est/latency_ms"

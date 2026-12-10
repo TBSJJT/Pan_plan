@@ -1,0 +1,23 @@
+slip_estimator_node:
+  ros__parameters:
+    # 模型选择：gru (改进无量纲 IMU 残差 GRU，推荐) 或 narx (Korayem 2024 基线)
+    model_type: "gru"
+    # 留空时默认加载包内 models/{gru_imu_slip,narx_baseline}.onnx 与 models/scaler.json
+    model_path: ""
+    scaler_path: ""
+
+    # 尺度无关几何参数（室内 100mm 橡胶胎四驱车；迁室外大车只需切 slip_estimator_outdoor.yaml）
+    wheel_radius_m: 0.050
+    track_width_m: 0.266
+    skid_steer_chi: 1.00
+
+    # 推理频率与低速静止防漂移门限
+    rate_hz: 50.0
+    min_moving_speed_mps: 0.04
+    output_ema_alpha: 0.75
+
+    # 订阅与发布话题
+    wheel_states_topic: "/wheel_states"
+    imu_topic: "/imu/data_raw"
+    slip_est_topic: "/slip_est"
+    latency_topic: "/slip_est/latency_ms"

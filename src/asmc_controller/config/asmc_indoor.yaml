@@ -1,0 +1,38 @@
+asmc_controller_node:
+  ros__parameters:
+    # 轨迹来源：circle (圆形) | figure8 (8字形) | nav2_plan (订阅 Nav2 /plan 实现建图选点抗滑跟踪)
+    path_source: "circle"
+    path_scale_m: 0.65
+    path_period_s: 35.0
+    nav2_cruise_speed_mps: 0.25
+    nav2_lookahead_m: 0.22
+    nav2_goal_tolerance_m: 0.08
+
+    # 消融实验一键开关（true = 带滑移估计补偿；false = 无滑移补偿基线）
+    enable_slip_compensation: true
+    slip_timeout_s: 0.25
+
+    # 尺度无关底盘几何参数（室内 100mm 橡胶胎四驱车）
+    wheel_radius_m: 0.050
+    track_width_m: 0.266
+    skid_steer_chi: 1.00
+
+    # 控制频率与速度限幅
+    rate_hz: 50.0
+    max_wheel_speed_mps: 0.70
+
+    # 反步法外环 + 速度级 ASMC 内环增益（已通过 Phase 2 MATLAB/Python 双端验证）
+    k1: 2.2
+    k2: 8.5
+    k3: 3.0
+    psi: 4.0
+    eps: 0.08
+    rho1: 0.45
+    rho2: 0.50
+
+    # 指令下发方式：wheel -> /cmd_wheel_speeds (协议 v2 0x11 左右轮速帧，推荐) | twist -> /cmd_vel
+    output_mode: "wheel"
+    odom_topic: "/odom"
+    wheel_states_topic: "/wheel_states"
+    slip_est_topic: "/slip_est"
+    plan_topic: "/plan"

@@ -1,0 +1,33 @@
+# Phase 5 室外较大底盘迁移配置模板（仅改几何尺寸与路径尺度）
+asmc_controller_node:
+  ros__parameters:
+    path_source: "circle"
+    path_scale_m: 2.50
+    path_period_s: 40.0
+    nav2_cruise_speed_mps: 0.60
+    nav2_lookahead_m: 0.55
+    nav2_goal_tolerance_m: 0.20
+
+    enable_slip_compensation: true
+    slip_timeout_s: 0.25
+
+    wheel_radius_m: 0.140
+    track_width_m: 0.650
+    skid_steer_chi: 1.10
+
+    rate_hz: 50.0
+    max_wheel_speed_mps: 1.50
+
+    k1: 1.8
+    k2: 4.5
+    k3: 2.5
+    psi: 3.5
+    eps: 0.10
+    rho1: 0.40
+    rho2: 0.50
+
+    output_mode: "wheel"
+    odom_topic: "/odom"
+    wheel_states_topic: "/wheel_states"
+    slip_est_topic: "/slip_est"
+    plan_topic: "/plan"
