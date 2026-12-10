@@ -1,0 +1,51 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro= "http://www.ros.org/wiki/xacro">
+    <xacro:include filename="$(find delivery_description)/urdf/delivery_robot/mass_inertia.xacro"/>
+
+    <xacro:macro name="base_xacro" params="xyz">
+        <!-- 虚拟部件 -->
+        <link name="base_footprint"/>
+
+        <!-- 机器人的身体部分 -->
+        <link name="base_link">
+            <!-- 部件的外观描述 -->
+            <visual>
+                <!-- 沿着自己几何中心的偏移和旋转量 -->
+                <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+                <!-- 几何形状 -->
+                <geometry>
+                    <!-- 立方体 -->
+                    <box size="${xyz}"/>                
+                </geometry>
+                <!-- 材质和颜色描述 -->
+                <material name="white">
+                    <color rgba="1.0 1.0 1.0 0.5"/>
+                </material>
+            </visual>
+            <collision>
+                <!-- 沿着自己几何中心的偏移和旋转量 -->
+                <origin xyz="0.0 0.0 0.0" rpy="0.0 0.0 0.0"/>
+                <!-- 几何形状 -->
+                <geometry>
+                    <!-- 立方体 -->
+                    <box size="${xyz}"/>                
+                </geometry>
+                <!-- 材质和颜色描述 -->
+                <material name="white">
+                    <color rgba="1.0 1.0 1.0 0.5"/>
+                </material>                
+            </collision>
+            <xacro:box_inertia m="2" w="0.4" h="0.3" d="0.07"/>
+
+        </link>
+
+        
+        <joint name="base_footprint_joint" type="fixed">
+            <!-- 轮半径由 0.04m 增大至 0.05m，base_link 中心离地高度同步抬升 0.01m（轮轴相对 base_link 为 -0.02m，故 z = 0.05 + 0.02 = 0.07m） -->
+            <origin xyz="0.0 0.0 0.07" rpy="0.0 0.0 0.0"/>
+            <parent link="base_footprint"/>
+            <child link="base_link"/>
+        </joint>
+    </xacro:macro>
+    
+</robot>

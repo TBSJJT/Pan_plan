@@ -1,0 +1,59 @@
+stm32_bridge:
+  ros__parameters:
+    # 串口参数（CH340 连接 STM32 USART3，协议 v2 230400 bps）
+    port: /dev/ttyUSB0
+    baud: 230400
+
+    # 话题配置（与原有 SLAM/Nav2 完全兼容，同时新增四轮状态、原始里程计与滑移估计接口）
+    cmd_vel_topic: /cmd_vel
+    cmd_wheel_topic: /cmd_wheel_speeds
+    odom_topic: /odom
+    odom_raw_topic: /odom/raw
+    imu_topic: /imu/data_raw
+    imu_compat_topic: /imu/data
+    wheel_states_topic: /wheel_states
+    slip_est_topic: /slip_est
+    battery_topic: /chassis/battery
+
+    # TF 坐标链：map -> odom -> base_footprint -> base_link -> laser_link / imu_link
+    odom_frame: odom
+    base_frame: base_footprint
+    imu_frame: imu_link
+    publish_odom_tf: true
+
+    # 通信周期与超时保护
+    tx_rate: 50.0
+    cmd_timeout: 0.3
+    feedback_timeout: 0.5
+    reconnect_period: 1.0
+    startup_delay: 0.2
+    startup_stop_frames: 5
+
+    # 100 mm 橡胶胎四驱滑移转向几何参数（当前先按推算值占位，实测后直接改此 YAML）
+    encoder_ppr: 1560.0
+    wheel_radius_m: 0.050
+    track_width_m: 0.266
+    wheelbase_m: 0.206
+    skid_steer_chi: 1.00
+    vel_diff_window_frames: 3
+
+    # 速度安全限幅
+    max_linear_x: 1.2
+    max_angular_z: 4.0
+
+    # ICM20602 量程与 Z 轴设置（下位机已完成零偏卡尔曼 + ZARU 锁零）
+    accel_lsb_per_g: 4096.0
+    gyro_lsb_per_dps: 131.0
+    use_imu_wz_for_twist: true
+    imu_z_sign: 1.0
+    gyro_z_offset_radps: 0.0
+    gyro_z_deadband: 0.01
+
+    # 车端里程计在线滑移补偿（接入 /slip_est 时生效，/odom/raw 始终保留纯轮速基线）
+    use_slip_compensation_in_odom: true
+    slip_timeout: 0.25
+
+    status_period: 1.0
+    print_imu_raw: false
+    debug_tx: false
+    debug_rx: false
