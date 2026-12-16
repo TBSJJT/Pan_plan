@@ -13,3 +13,10 @@ __pycache__/
 training/data_synth/
 training/data_real/
 *.npz
+
+# Per-run diagnostics and local handoffs. Commit selected calibration explicitly.
+/qc/
+/calibration/before_*/
+/calibration/run*/
+/docs/CODEX_HANDOFF_*.md
+*.log

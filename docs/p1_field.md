@@ -98,7 +98,7 @@ bash tools/p1/record.sh wheel bags/fwd01
 
 ```bash
 cp tools/p1/trials.example.csv trials.csv
-# 编辑 trials.csv 后执行，0.266 只作示例，换成实测 B
+# 编辑 trials.csv 后执行，本车实测物理轮距 B 为 0.250 m
 python3 tools/p1/chassis.py trials.csv --track 0.250 --out calibration/run01
 ```
 

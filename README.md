@@ -2,6 +2,10 @@
 
 本仓库为面向 **RK3588（Ubuntu 22.04 + ROS2 Humble）** 与 **PC（WSL2 Ubuntu 22.04 + ROS2 Humble）** 的完整上位机工程，覆盖从底层串口协议 v2、激光雷达 SLAM/Nav2 导航、PC 端俯拍 AprilTag 真值采集、离线对时与 PyTorch/ONNX 训练，到 RK3588 50 Hz 端侧抗滑闭环与室外大车迁移的全链路。
 
+## 当前实验入口
+
+以[单路面复现计划](docs/paper_reproduction/复现主计划.md)为准。新 PI 已完成定时运动测试。下一步按[定时测距卡](docs/paper_reproduction/定时测距卡.md)验收顶置相机与独立位移。以下目录列出仓库能力，不代表各项已通过实车验证。
+
 ## 仓库目录结构
 
 | 路径 | 阶段 | 功能说明 |
@@ -14,7 +18,7 @@
 | `training/` | Phase 3/5 | `extract_bag_to_csv.py`（互相关对时 + 真值滑移率）、`features.py`（Froude 无量纲特征）、`train_and_export.py`（NARX & IMU-GRU 训练与 ONNX 导出）、`eval_closed_loop_bag.py`、`few_shot_finetune.py` |
 | `src/slip_estimator` | Phase 4/5 | RK3588 50 Hz ONNX Runtime（CPU FP32）滑移估计节点（发布 `/slip_est` 与 `/slip_est/latency_ms`，室内/室外 YAML 一键切换） |
 | `src/asmc_controller` | Phase 4/5 | RK3588 50 Hz 反步法 + 速度级 ASMC 抗滑控制器（支持 `circle` / `figure8` / `nav2_plan` 及 `enable_slip_comp` A/B 对比开关） |
-| `docs/` | 全阶段 | 交接文档、仓库审计、协议 v2 标定手册、Phase 3 采集与训练指南 |
+| `docs/` | 全阶段 | 单路面复现计划、测距卡、协议与采集说明 |
 
 ## 在 RK3588 上克隆与编译
 
