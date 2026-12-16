@@ -15,9 +15,9 @@
 <!-- 插件 -->
 <xacro:include filename="$(find delivery_description)/urdf/delivery_robot/plugins/delivery_ros2_control.xacro"/>
 
-<!-- 下位机参数是从车体中心到车轮中心的半尺寸：半轴距 0.103 m、半轮距 0.133 m。 -->
-<xacro:property name="wheelbase_half" value="0.103"/>
-<xacro:property name="track_half" value="0.133"/>
+<!-- 2026-12-15 实测轮心半尺寸：半轴距 0.1025 m（L=205 mm）、半轮距 0.125 m（B=250 mm）。 -->
+<xacro:property name="wheelbase_half" value="0.1025"/>
+<xacro:property name="track_half" value="0.125"/>
 
 <xacro:base_xacro xyz="0.30 0.305 0.07"/>
 <xacro:imu_xacro xyz="-0.065 0.02 0.0"/>

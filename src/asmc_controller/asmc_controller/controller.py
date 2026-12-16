@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 ROS-independent Backstepping + Velocity-Level ASMC Controller & Reference Path Generator.
-Equation-identical to Phase 2 MATLAB/Python cross-verified sim_velocity_asmc.
+Direction-aware slip compensation with bounded inverse gain.
 """
 
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ import math
 from typing import List, Optional, Tuple
 
 import numpy as np
+from delivery_base.slip import MIN_SPEED, bounded_gain, wheel_command
 
 
 def wrap_to_pi(angle: float) -> float:
@@ -114,6 +115,7 @@ class VelocityASMCController:
     eps: float = 0.08
     rho1: float = 0.45
     rho2: float = 0.50
+    skid_chi: float = 1.0
 
     def __post_init__(self) -> None:
         self.ec_int = np.zeros(2, dtype=float)
@@ -132,7 +134,7 @@ class VelocityASMCController:
         vL_meas: float,
         vR_meas: float,
         dt: float,
-        enable_slip_comp: bool = True,
+        enable_slip_comp: bool = False,
         sr_hat: float = 0.0,
         sl_hat: float = 0.0,
         beta_hat: float = 0.0,
@@ -150,22 +152,19 @@ class VelocityASMCController:
             self.ec_int *= 0.8
             return 0.0, 0.0, (e1, e2, ep)
 
-        if enable_slip_comp:
-            sr_c = max(-0.5, min(0.75, float(sr_hat)))
-            sl_c = max(-0.5, min(0.75, float(sl_hat)))
-            beta_c = max(-0.35, min(0.35, float(beta_hat)))
-            e3_ctrl = wrap_to_pi(e3 - beta_c)
-        else:
-            sr_c = sl_c = 0.0
-            e3_ctrl = e3
+        # Label ground speeds already include scrub. Use physical track for
+        # compensated kinematics, effective track only for raw wheel speeds.
+        b = self.half_track_m * (1.0 if enable_slip_comp else self.skid_chi)
+        gr = bounded_gain(vR_meas, sr_hat) if enable_slip_comp else 1.0
+        gl = bounded_gain(vL_meas, sl_hat) if enable_slip_comp else 1.0
+        vR_est, vL_est = vR_meas * gr, vL_meas * gl
+        v_est = 0.5 * (vR_est + vL_est)
+        w_est = (vR_est - vL_est) / (2.0 * b)
+        beta_c = max(-0.35, min(0.35, beta_hat)) if enable_slip_comp and abs(v_est) >= MIN_SPEED else 0.0
+        e3_ctrl = wrap_to_pi(e3 - beta_c)
 
         v_des = ref.vr * math.cos(e3_ctrl) + self.k1 * e1
         w_des = ref.wr + self.k2 * max(0.08, ref.vr) * e2 + self.k3 * max(0.08, ref.vr) * math.sin(e3_ctrl)
-
-        vR_est = vR_meas * (1.0 - sr_c)
-        vL_est = vL_meas * (1.0 - sl_c)
-        v_est = 0.5 * (vR_est + vL_est)
-        w_est = (vR_est - vL_est) / (2.0 * self.half_track_m)
 
         ec = np.array([v_des - v_est, w_des - w_est], dtype=float)
         self.ec_int = np.clip(self.ec_int + dt * ec, -0.6, 0.6)
@@ -181,13 +180,8 @@ class VelocityASMCController:
         v_ctrl = v_des + self.lam_ad[0] * sat_s[0] + 0.35 * ec[0]
         w_ctrl = w_des + self.lam_ad[1] * sat_s[1] + 0.35 * ec[1]
 
-        vL_g = v_ctrl - self.half_track_m * w_ctrl
-        vR_g = v_ctrl + self.half_track_m * w_ctrl
-        if enable_slip_comp:
-            u_vL = vL_g / max(0.25, 1.0 - sl_c)
-            u_vR = vR_g / max(0.25, 1.0 - sr_c)
-        else:
-            u_vL, u_vR = vL_g, vR_g
+        u_vL = wheel_command(v_ctrl - b * w_ctrl, vL_meas, gl)
+        u_vR = wheel_command(v_ctrl + b * w_ctrl, vR_meas, gr)
 
         return (
             float(max(-self.v_max, min(self.v_max, u_vL))),

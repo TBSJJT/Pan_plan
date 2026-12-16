@@ -28,6 +28,7 @@ from serial import SerialException
 from std_msgs.msg import Float32, Float64MultiArray
 from tf2_ros import TransformBroadcaster
 
+from delivery_base.freshness import Freshness
 from delivery_base.imu import ImuConverter
 from delivery_base.models import (
     ImuSample,
@@ -116,13 +117,16 @@ class STM32BridgeNode(Node):
         self.odom_raw = OdometryIntegrator(
             use_imu_angular_velocity=self.config.use_imu_wz_for_twist,
             max_interval=self.config.feedback_timeout,
+            track_width_m=self.config.track_width_m,
         )
         self.odom_comp = OdometryIntegrator(
             use_imu_angular_velocity=self.config.use_imu_wz_for_twist,
             max_interval=self.config.feedback_timeout,
+            track_width_m=self.config.track_width_m,
         )
 
         # 第二层：运行状态
+        self.freshness = Freshness(self)
         self._cmd_mode = "twist"
         self.target_twist = VelocityCommand(0.0, 0.0)
         self.target_wheels = WheelSpeedCommand(0.0, 0.0)
@@ -172,6 +176,8 @@ class STM32BridgeNode(Node):
         self.last_reconnect_attempt = time.monotonic()
         try:
             self.transport.connect()
+            self.last_command_time = self.last_feedback_time = self.latest_slip = None
+            self.freshness.last.clear()
             self.parser.reset()
             self.clock_sync.reset()
             self.wheel_diff.reset()
@@ -198,25 +204,28 @@ class STM32BridgeNode(Node):
             self.stats.transmitted += 1
 
     def _on_cmd_vel(self, msg: Twist) -> None:
-        vx = float(msg.linear.x) if math.isfinite(msg.linear.x) else 0.0
-        wz = float(msg.angular.z) if math.isfinite(msg.angular.z) else 0.0
+        vx, wz = msg.linear.x, msg.angular.z
+        if not (math.isfinite(vx) and math.isfinite(wz)):
+            self.last_command_time = None
+            return
         self._cmd_mode = "twist"
         self.target_twist = VelocityCommand(linear_x=vx, angular_z=wz)
         self.last_command_time = time.monotonic()
 
     def _on_cmd_wheels(self, msg: Float64MultiArray) -> None:
-        if len(msg.data) < 2:
+        if len(msg.data) != 2 or not all(map(math.isfinite, msg.data)):
+            self.last_command_time = None
             return
-        vl = float(msg.data[0]) if math.isfinite(msg.data[0]) else 0.0
-        vr = float(msg.data[1]) if math.isfinite(msg.data[1]) else 0.0
+        vl, vr = msg.data
         self._cmd_mode = "wheel"
         self.target_wheels = WheelSpeedCommand(v_left=vl, v_right=vr)
         self.last_command_time = time.monotonic()
 
     def _on_slip_est(self, msg: Vector3Stamped) -> None:
-        sr = float(msg.vector.x) if math.isfinite(msg.vector.x) else 0.0
-        sl = float(msg.vector.y) if math.isfinite(msg.vector.y) else 0.0
-        beta = float(msg.vector.z) if math.isfinite(msg.vector.z) else 0.0
+        sr, sl, beta = msg.vector.x, msg.vector.y, msg.vector.z
+        if not self.freshness.accept("slip", msg, self.config.slip_timeout, (sr, sl, beta)):
+            self.latest_slip = None
+            return
         self.latest_slip = SlipEstimate(
             s_r=sr, s_l=sl, beta_rad=beta, stamp_sec=time.monotonic()
         )
@@ -228,6 +237,8 @@ class STM32BridgeNode(Node):
                 self._try_connect()
             return
 
+        if self.last_feedback_time is None or now_mono - self.last_feedback_time > self.config.feedback_timeout:
+            self.last_command_time = None
         timed_out = (
             self.last_command_time is None
             or (now_mono - self.last_command_time) > self.config.cmd_timeout
@@ -294,7 +305,7 @@ class STM32BridgeNode(Node):
         if (
             self.config.use_slip_compensation_in_odom
             and self.latest_slip is not None
-            and (time.monotonic() - self.latest_slip.stamp_sec) <= self.config.slip_timeout
+            and self.freshness.fresh("slip", self.config.slip_timeout)
         ):
             active_slip = self.latest_slip
 

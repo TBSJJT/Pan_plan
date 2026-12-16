@@ -23,6 +23,7 @@ setup(
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
+            "mjpg_mono = gt_vision.mjpg_mono:main",
             "gt_velocity_node = gt_vision.gt_velocity_node:main",
             "calibrate_checkerboard = gt_vision.calibrate_checkerboard:main",
         ],

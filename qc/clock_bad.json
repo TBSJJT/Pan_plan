@@ -1,0 +1,16 @@
+{
+  "checked": true,
+  "topic": "/overhead/camera_info",
+  "count": 842,
+  "mean_hz": null,
+  "duration_s": null,
+  "min_header_ms": -1642.435263,
+  "max_header_ms": 67.065406,
+  "min_bag_ms": -1643.000569,
+  "header_backsteps": 1,
+  "bag_backsteps": 1,
+  "review": [
+    "bag clock rollback",
+    "header clock rollback"
+  ]
+}

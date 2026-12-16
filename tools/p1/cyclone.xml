@@ -1,0 +1,4 @@
+<CycloneDDS><Domain>
+  <General><MaxMessageSize>1400B</MaxMessageSize><FragmentSize>1300B</FragmentSize></General>
+  <Internal><SocketReceiveBufferSize min="4MB"/></Internal>
+</Domain></CycloneDDS>

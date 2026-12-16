@@ -7,9 +7,9 @@ slip_estimator_node:
     scaler_path: ""
 
     # 尺度无关几何参数（室内 100mm 橡胶胎四驱车；迁室外大车只需切 slip_estimator_outdoor.yaml）
-    wheel_radius_m: 0.050
-    track_width_m: 0.266
-    skid_steer_chi: 1.00
+    wheel_radius_m: 0.04918
+    track_width_m: 0.250
+    skid_steer_chi: 1.612  # spin01 IMU, provisional
 
     # 推理频率与低速静止防漂移门限
     rate_hz: 50.0

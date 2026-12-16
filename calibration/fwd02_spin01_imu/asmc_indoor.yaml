@@ -1,0 +1,28 @@
+asmc_controller_node:
+  ros__parameters:
+    path_source: circle
+    path_scale_m: 0.65
+    path_period_s: 35.0
+    nav2_cruise_speed_mps: 0.25
+    nav2_lookahead_m: 0.22
+    nav2_goal_tolerance_m: 0.08
+    enable_slip_compensation: false
+    feedback_timeout_s: 0.12
+    slip_timeout_s: 0.12
+    wheel_radius_m: 0.04917565704543603
+    track_width_m: 0.25
+    skid_steer_chi: 1.6123489419496218
+    rate_hz: 50.0
+    max_wheel_speed_mps: 0.7
+    k1: 2.2
+    k2: 8.5
+    k3: 3.0
+    psi: 4.0
+    eps: 0.08
+    rho1: 0.45
+    rho2: 0.5
+    output_mode: wheel
+    odom_topic: /odom
+    wheel_states_topic: /wheel_states
+    slip_est_topic: /slip_est
+    plan_topic: /plan

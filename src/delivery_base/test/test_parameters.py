@@ -29,4 +29,7 @@ def test_bridge_config_defaults_valid():
     cfg.validate()
     assert cfg.baud == 230400
     assert cfg.base_frame == "base_footprint"
-    assert cfg.wheel_radius_m == 0.050
+    assert cfg.wheel_radius_m == 0.04918
+    assert cfg.track_width_m == 0.250
+    assert cfg.wheelbase_m == 0.205
+    assert cfg.skid_steer_chi == 1.612

@@ -3,13 +3,14 @@
 /**:
   ros__parameters:
     image_transport: raw
+    qos_profile: sensor_data
     family: 36h11
     size: 0.100          # 车顶 AprilTag 黑色外框边长 10.0 cm
     max_hamming: 0       # 严格零误检
     profile: false
     detector:
       threads: 2
-      decimate: 1.0      # 1280x720 下不降采样，保留亚像素角点精度
+      decimate: 2.0      # 69 mm ID 0, 720p: coarse quad search, full-res edge refinement.
       blur: 0.0
       refine: true       # 开启边缘亚像素精修
       sharpening: 0.25

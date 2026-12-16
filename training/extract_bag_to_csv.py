@@ -13,7 +13,13 @@ Key features:
   - Automatic millisecond-precision clock-offset estimation via cross-correlation between
     onboard IMU wz (/imu/data_raw) and overhead camera ground-truth wz (/gt/twist).
   - Uniform resampling onto 50 Hz grid (dt = 0.02 s).
-  - Computes ground-truth (s_r, s_l, beta_rad) per Korayem (2024) Eq. 15 with low-speed mask.
+  - Computes ground-truth (s_r, s_l, beta_rad) with per-channel validity masks.
+
+【中文说明】离线数据准备：ros2 bag -> 训练 CSV
+  1. 从机器人 bag 读 /wheel_states（四轮角速度）和 /imu/data_raw，从 PC bag 读俯拍相机真值 /gt/twist
+  2. 用 IMU 陀螺 wz 与相机真值 wz 做互相关，估计两台机器的时钟偏差并补偿
+  3. 线性插值到统一的 50 Hz 时间网格
+  4. 用真值速度计算滑移率标签并写 CSV
 """
 
 import argparse
@@ -23,6 +29,11 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy.signal import correlate
+
+# Allow offline training in a Python venv without a sourced ROS installation.
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "delivery_base"))
+from delivery_base.slip import beta_label, wheel_label
 
 
 def read_ros2_bag_topics(bag_path: str, target_topics: List[str]) -> Dict[str, List[Tuple[float, object]]]:
@@ -67,18 +78,22 @@ def estimate_time_offset_xcorr(
     """
     Find dt_offset such that wz_gt(t + dt_offset) best aligns with wz_imu(t).
     Works even if PC and RK3588 clocks drift by up to +/- max_lag_sec.
+
+    原理：同一辆车的横摆角速度被 IMU 和相机同时测到，两条曲线形状相同、只差一个时移；
+    将它们插值到 100 Hz 网格、去均值后做互相关，相关峰位置即时钟偏差。
+    要求录制中必须有足够的转弯（std(wz) >= 0.05 rad/s），否则无法可靠对时。
     """
     t0 = max(float(t_imu[0]), float(t_gt[0]))
     t1 = min(float(t_imu[-1]), float(t_gt[-1]))
     if t1 - t0 < 2.0:
-        return 0.0
+        raise ValueError("Insufficient time overlap for synchronization")
     t_grid = np.arange(t0, t1, grid_dt)
     a = np.interp(t_grid, t_imu, wz_imu)
     b = np.interp(t_grid, t_gt, wz_gt)
     a = a - np.mean(a)
     b = b - np.mean(b)
     if np.std(a) < 0.05 or np.std(b) < 0.05:
-        return 0.0
+        raise ValueError("Weak yaw excitation in overlap")
 
     n = len(a)
     corr = correlate(b, a, mode="full")
@@ -101,36 +116,19 @@ def compute_ground_truth_slip(
     half_track_m: float,
     v_min: float = 0.05,
 ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Compute Korayem (2024) ground-truth slip parameters:
-      s_r = (v_R_enc - v_R_gt) / max(|v_R_enc|, |v_R_gt|, v_min)
-      s_l = (v_L_enc - v_L_gt) / max(|v_L_enc|, |v_L_gt|, v_min)
-      beta = atan2(vy_gt, max(|vx_gt|, v_min)) * sign(vx_gt)
-    Returns (s_r, s_l, beta_rad, moving_mask).
-    """
-    v_r_gt = vx_gt + half_track_m * wz_gt
-    v_l_gt = vx_gt - half_track_m * wz_gt
-
-    denom_r = np.maximum(np.maximum(np.abs(v_r_enc), np.abs(v_r_gt)), v_min)
-    denom_l = np.maximum(np.maximum(np.abs(v_l_enc), np.abs(v_l_gt)), v_min)
-
-    s_r = np.clip((v_r_enc - v_r_gt) / denom_r, -0.90, 0.90)
-    s_l = np.clip((v_l_enc - v_l_gt) / denom_l, -0.90, 0.90)
-
-    # Zero slip when practically stationary to avoid dividing noise by noise
-    moving_r = np.maximum(np.abs(v_r_enc), np.abs(v_r_gt)) >= v_min
-    moving_l = np.maximum(np.abs(v_l_enc), np.abs(v_l_gt)) >= v_min
-    s_r = np.where(moving_r, s_r, 0.0)
-    s_l = np.where(moving_l, s_l, 0.0)
-
-    speed_gt = np.hypot(vx_gt, vy_gt)
-    moving = speed_gt >= v_min
-    beta_rad = np.where(
-        moving,
-        np.clip(np.arctan2(vy_gt, np.maximum(np.abs(vx_gt), v_min)), -0.60, 0.60),
-        0.0,
-    )
-    return s_r, s_l, beta_rad, moving
+    """Return signed traction/braking labels and independent [R,L,beta] validity."""
+    # 由车体真值速度反推左右侧轮地接触点的“对地速度”：v ± b*wz
+    vr = vx_gt + half_track_m * wz_gt
+    vl = vx_gt - half_track_m * wz_gt
+    # wheel_label: s = (|轮速| - |对地速度|) / max(|轮速|, |对地速度|)
+    #   s>0 驱动打滑(轮子转得比车走得快)，s<0 制动滑移，取值 (-1, 1]；
+    #   轮速太低或轮速与对地速度反向时无定义 -> 该通道 valid=False，训练时被 mask 掉
+    # beta_label: beta = atan(vy/vx)，|vx| 太小或 |beta|>0.55 rad 时无效
+    label = np.vectorize(wheel_label, otypes=[float, bool])
+    sr, mr = label(v_r_enc, vr, v_min)
+    sl, ml = label(v_l_enc, vl, v_min)
+    beta, mb = np.vectorize(beta_label, otypes=[float, bool])(vx_gt, vy_gt, v_min)
+    return sr, sl, beta, np.stack([mr, ml, mb], axis=-1)
 
 
 def extract_and_save(
@@ -142,6 +140,8 @@ def extract_and_save(
     rate_hz: float = 50.0,
     auto_xcorr: bool = True,
 ) -> None:
+    if min(wheel_radius_m, track_width_m, rate_hz) <= 0:
+        raise ValueError("Invalid geometry or sampling rate")
     robot_topics = ["/wheel_states", "/imu/data_raw", "/imu/data"]
     gt_topics = ["/gt/twist"]
 
@@ -162,6 +162,7 @@ def extract_and_save(
         )
 
     t_w = np.array([t for t, _ in wheel_msgs], dtype=float)
+    # /wheel_states.velocity 是轮子角速度 [rad/s]，顺序为 [LF, RF, LB, RB]，乘半径得线速度 [m/s]
     w_vel = np.array([list(m.velocity[:4]) for _, m in wheel_msgs], dtype=float) * wheel_radius_m
 
     t_i = np.array([t for t, _ in imu_msgs], dtype=float)
@@ -174,10 +175,18 @@ def extract_and_save(
     vy_g = np.array([m.twist.linear.y for _, m in gt_msgs], dtype=float)
     wz_g = np.array([m.twist.angular.z for _, m in gt_msgs], dtype=float)
 
+    for times in (t_w, t_i, t_g):
+        # 时间戳必须严格递增且无 >150 ms 的断档，否则插值会“捷造”缺失的数据
+        if not np.all(np.isfinite(times)) or np.any(np.diff(times) <= 0):
+            raise ValueError("Non-monotonic input timestamps. Split or repair this recording.")
+        if np.any(np.diff(times) > 0.15):
+            raise ValueError("Gap >150 ms. Split recording before resampling.")
     lag_sec = 0.0
+    if auto_xcorr and (np.std(wz_i) < 0.05 or np.std(wz_g) < 0.05):
+        raise ValueError("Weak yaw excitation. Verify clocks then use --no-xcorr or include turns.")
     if auto_xcorr:
         lag_sec = estimate_time_offset_xcorr(t_i, wz_i, t_g, wz_g)
-        t_g = t_g - lag_sec
+        t_g = t_g - lag_sec  # 把相机真值的时间轴平移到机器人时钟下
         print(f"[TimeSync] Cross-correlation lag applied to /gt/twist: {lag_sec*1000:+.1f} ms")
 
     t_start = max(float(t_w[0]), float(t_i[0]), float(t_g[0]))
@@ -186,6 +195,7 @@ def extract_and_save(
         raise RuntimeError("No overlapping time window between robot bag and GT bag!")
 
     dt = 1.0 / rate_hz
+    # 取三路数据的时间交集，建立统一 50 Hz 网格，各信号线性插值到该网格
     t_grid = np.arange(t_start, t_end, dt)
 
     v_lf = np.interp(t_grid, t_w, w_vel[:, 0])
@@ -203,7 +213,7 @@ def extract_and_save(
 
     v_l_enc = 0.5 * (v_lf + v_lb)
     v_r_enc = 0.5 * (v_rf + v_rb)
-    s_r, s_l, beta, moving = compute_ground_truth_slip(
+    s_r, s_l, beta, valid = compute_ground_truth_slip(
         v_r_enc, v_l_enc, vx_gt, vy_gt, wz_gt, half_track_m=0.5 * track_width_m
     )
 
@@ -213,7 +223,8 @@ def extract_and_save(
         "t_sec", "v_lf", "v_rf", "v_lb", "v_rb",
         "ax_imu", "ay_imu", "wz_imu",
         "vx_gt", "vy_gt", "wz_gt",
-        "s_r", "s_l", "beta_rad", "moving",
+        "s_r", "s_l", "beta_rad", "moving", "valid_r", "valid_l", "valid_beta",
+        "wheel_radius_m", "track_width_m", "label_version",
     ]
     with out_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
@@ -225,9 +236,10 @@ def extract_and_save(
                 f"{ax[k]:.5f}", f"{ay[k]:.5f}", f"{wz[k]:.5f}",
                 f"{vx_gt[k]:.5f}", f"{vy_gt[k]:.5f}", f"{wz_gt[k]:.5f}",
                 f"{s_r[k]:.5f}", f"{s_l[k]:.5f}", f"{beta[k]:.5f}",
-                int(moving[k]),
+                int(np.hypot(vx_gt[k], vy_gt[k]) >= 0.05), *valid[k].astype(int),
+                wheel_radius_m, track_width_m, 2,
             ])
-    print(f"Exported {len(t_grid)} synchronized 50Hz samples to {out_path}")
+    print(f"Exported {len(t_grid)} synchronized {rate_hz:g}Hz samples to {out_path}")
 
 
 def main() -> None:

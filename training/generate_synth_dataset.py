@@ -15,8 +15,12 @@ Generates realistic indoor 4WD rubber-tire runs spanning 0% ~ 75% longitudinal s
 Allows verifying the entire Phase 3 training -> ONNX export -> Phase 4 deployment pipeline
 BEFORE real camera data is collected; once real CSVs are extracted from ros2 bags, simply
 point train_and_export.py at the real CSV directory!
+
+【中文说明】合成数据生成器，只用于在没有实车数据时跑通“训练->导出->部署”全链路。
+它内置了一个简化的滑移模型，在合成数据上得到的指标不代表实车效果。
 """
 
+import argparse
 import csv
 import math
 from pathlib import Path
@@ -33,6 +37,7 @@ def simulate_episode(
     duration_s: float = 35.0,
     rate_hz: float = 50.0,
     track_width_m: float = 0.266,
+    wheel_radius_m: float = 0.050,
 ) -> Dict[str, np.ndarray]:
     rng = np.random.default_rng(seed)
     dt = 1.0 / rate_hz
@@ -118,8 +123,8 @@ def simulate_episode(
     v_rb = v_r_nom * (1.0 - load_split) + rng.normal(0, 0.004 * v_scale, N)
 
     # Ground-truth body kinematics resulting from true slip
-    v_r_gt = v_r_nom * (1.0 - sr_dyn)
-    v_l_gt = v_l_nom * (1.0 - sl_dyn)
+    v_r_gt = v_r_nom * np.where(sr_dyn >= 0, 1 - sr_dyn, 1 / (1 + sr_dyn))
+    v_l_gt = v_l_nom * np.where(sl_dyn >= 0, 1 - sl_dyn, 1 / (1 + sl_dyn))
     vx_gt = 0.5 * (v_r_gt + v_l_gt)
     vy_gt = vx_gt * np.tan(beta_dyn)
     wz_gt = (v_r_gt - v_l_gt) / (2.0 * b)
@@ -132,7 +137,8 @@ def simulate_episode(
     wz_imu = wz_gt + rng.normal(0, 0.012, N)
 
     # Recompute exact ground-truth labels using the identical formula as extract_bag_to_csv.py
-    s_r, s_l, beta_rad, moving = compute_ground_truth_slip(
+    # moving 是车体运动标志，逐通道有效性由 valid 单独保存。
+    s_r, s_l, beta_rad, valid = compute_ground_truth_slip(
         0.5 * (v_rf + v_rb), 0.5 * (v_lf + v_lb), vx_gt, vy_gt, wz_gt, half_track_m=b
     )
 
@@ -141,7 +147,10 @@ def simulate_episode(
         "v_lf": v_lf, "v_rf": v_rf, "v_lb": v_lb, "v_rb": v_rb,
         "ax_imu": ax_imu, "ay_imu": ay_imu, "wz_imu": wz_imu,
         "vx_gt": vx_gt, "vy_gt": vy_gt, "wz_gt": wz_gt,
-        "s_r": s_r, "s_l": s_l, "beta_rad": beta_rad, "moving": moving.astype(int),
+        "s_r": s_r, "s_l": s_l, "beta_rad": beta_rad, "moving": (np.hypot(vx_gt, vy_gt) >= 0.05).astype(int),
+        "valid_r": valid[:, 0], "valid_l": valid[:, 1], "valid_beta": valid[:, 2],
+        "wheel_radius_m": np.full(N, wheel_radius_m), "track_width_m": np.full(N, track_width_m),
+        "label_version": np.full(N, 2), "is_synthetic": np.ones(N, dtype=int),
     }
 
 
@@ -153,7 +162,7 @@ def save_episode_csv(ep: Dict[str, np.ndarray], path: Path) -> None:
         w.writerow(cols)
         n = len(ep["t_sec"])
         for k in range(n):
-            w.writerow([f"{ep[c][k]:.5f}" if c != "moving" else int(ep[c][k]) for c in cols])
+            w.writerow([int(ep[c][k]) if ep[c].dtype.kind in "biu" else repr(float(ep[c][k])) for c in cols])
 
 
 def generate_all(out_dir: Path) -> None:
@@ -174,10 +183,12 @@ def generate_all(out_dir: Path) -> None:
         save_episode_csv(ep, out_dir / "test_indoor" / f"test_{idx:02d}_{sc}.csv")
 
     # Zero-shot outdoor large-chassis test (2.44x wider track width: 0.65m vs 0.266m!)
-    ep_out = simulate_episode("outdoor_large", seed=900, duration_s=40.0, track_width_m=0.650)
+    ep_out = simulate_episode("outdoor_large", seed=900, duration_s=40.0, track_width_m=0.650, wheel_radius_m=0.140)
     save_episode_csv(ep_out, out_dir / "test_outdoor_zeroshot" / "outdoor_00_large.csv")
     print(f"Generated synthetic multi-terrain datasets in {out_dir}")
 
 
 if __name__ == "__main__":
-    generate_all(Path(__file__).resolve().parent / "data_synth")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out-dir", type=Path, default=Path(__file__).resolve().parent / "data_synth")
+    generate_all(parser.parse_args().out_dir)

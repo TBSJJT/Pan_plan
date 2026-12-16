@@ -53,11 +53,20 @@ class GtVelocityNode(Node):
         self.sg_window_size = int(self.declare_parameter("sg_window_size", 9).value)
         self.sg_poly_order = int(self.declare_parameter("sg_poly_order", 2).value)
         self.tag_yaw_offset_rad = float(self.declare_parameter("tag_yaw_offset_rad", 0.0).value)
+        self.tag_x = float(self.declare_parameter("tag_x_m", 0.0).value)
+        self.tag_y = float(self.declare_parameter("tag_y_m", 0.0).value)
+        # Metadata only. The tag pose already includes its optical depth.
+        self.tag_height = float(self.declare_parameter("tag_height_m", 0.0).value)
+        if self.tag_height < 0.0 or not all(map(math.isfinite, (
+                self.tag_x, self.tag_y, self.tag_height, self.tag_yaw_offset_rad))):
+            raise ValueError("Invalid tag mount or negative height above ground")
         self.auto_zero = bool(self.declare_parameter("auto_zero_on_first_pose", True).value)
         self.publish_gt_tf = bool(self.declare_parameter("publish_gt_tf", False).value)
 
         self.smoother = SavitzkyGolayPoseDifferentiator(
             window_size=self.sg_window_size,
+            vel_ema_alpha=float(self.declare_parameter("vel_ema_alpha", 0.55).value),
+            max_gap_sec=0.15,
             poly_order=self.sg_poly_order,
             auto_zero_origin=self.auto_zero,
         )
@@ -78,6 +87,8 @@ class GtVelocityNode(Node):
         self.create_timer(2.0, self._log_status)
         self.get_logger().info(
             f"gt_velocity_node started: {self.camera_frame} -> {self.tag_frame}, "
+            f"tag xy=({self.tag_x:.3f}, {self.tag_y:.3f}) m, "
+            f"height={self.tag_height:.3f} m, yaw offset={self.tag_yaw_offset_rad:.3f} rad, "
             f"SG(W={self.sg_window_size}, p={self.sg_poly_order})"
         )
 
@@ -98,21 +109,23 @@ class GtVelocityNode(Node):
 
         stamp = tf_msg.header.stamp
         stamp_ns = stamp.sec * 1_000_000_000 + stamp.nanosec
-        if stamp_ns == 0 or stamp_ns == self._last_tf_stamp_ns:
+        if stamp_ns == 0 or (self._last_tf_stamp_ns is not None and stamp_ns <= self._last_tf_stamp_ns):
             return
 
         now_ns = self.get_clock().now().nanoseconds
         age_sec = (now_ns - stamp_ns) * 1e-9
-        if age_sec > self.max_tf_age_sec:
+        if not 0 <= age_sec <= self.max_tf_age_sec:
             return
 
         self._last_tf_stamp_ns = stamp_ns
         t = tf_msg.transform.translation
         q = tf_msg.transform.rotation
         x_raw, y_raw, yaw_raw = rot_matrix_to_planar_xy_yaw(
-            (t.x, t.y, t.z), (q.x, q.y, q.z, q.w), self.tag_yaw_offset_rad
+            (t.x, t.y, t.z), (q.x, q.y, q.z, q.w), self.tag_yaw_offset_rad, self.tag_x, self.tag_y
         )
 
+        if not all(map(math.isfinite, (x_raw, y_raw, yaw_raw))) or t.z <= 0:
+            return
         sample = self.smoother.update(stamp_ns * 1e-9, x_raw, y_raw, yaw_raw)
         self._sample_count += 1
         qx, qy, qz, qw = _yaw_to_quat(sample.yaw)

@@ -9,7 +9,9 @@ Compares two recorded ros2 bags ('No Compensation' vs 'Slip-Compensated ASMC'):
 
 import argparse
 from pathlib import Path
-from typing import Tuple
+import json
+import math
+from scipy.integrate import trapezoid
 
 import matplotlib
 matplotlib.use("Agg")
@@ -19,49 +21,138 @@ import numpy as np
 from extract_bag_to_csv import read_ros2_bag_topics
 
 
-def load_xy_from_bag(bag_path: str, gt_topic: str, ref_topic: str = "/asmc/reference_pose") -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    data = read_ros2_bag_topics(bag_path, [gt_topic, ref_topic])
-    gt_msgs = data[gt_topic]
-    ref_msgs = data[ref_topic]
-    if not gt_msgs or not ref_msgs:
-        raise RuntimeError(f"Bag {bag_path} missing {gt_topic} ({len(gt_msgs)}) or {ref_topic} ({len(ref_msgs)})")
-
-    def _xy(msg):
-        if hasattr(msg, "pose") and hasattr(msg.pose, "pose"):
-            return float(msg.pose.pose.position.x), float(msg.pose.pose.position.y)
-        return float(msg.pose.position.x), float(msg.pose.position.y)
-
-    tg = np.array([t for t, _ in gt_msgs])
-    xg, yg = np.array([_xy(m)[0] for _, m in gt_msgs]), np.array([_xy(m)[1] for _, m in gt_msgs])
-    tr = np.array([t for t, _ in ref_msgs])
-    xr, yr = np.array([_xy(m)[0] for _, m in ref_msgs]), np.array([_xy(m)[1] for _, m in ref_msgs])
-
-    t0, t1 = max(tg[0], tr[0]), min(tg[-1], tr[-1])
-    t = np.arange(t0, t1, 0.02)
-    return t - t0, np.interp(t, tg, xg), np.interp(t, tg, yg), np.interp(t, tr, xr), np.interp(t, tr, yr)
+REF = "/asmc/reference_pose"
+LAT = "/slip_est/latency_ms"
 
 
-def main() -> None:
-    p = argparse.ArgumentParser(description="Evaluate A/B closed-loop tracking bags.")
-    p.add_argument("--nocomp-bag", required=True)
-    p.add_argument("--comp-bag", required=True)
-    p.add_argument("--gt-topic", default="/gt/pose", help="/gt/pose (indoor) or /rtk/odom (outdoor)")
+def poses(messages, offset=0.0):
+    rows = []
+    for stamp, msg in messages:
+        pose = getattr(msg.pose, "pose", msg.pose)
+        q = pose.orientation
+        if not 0.95 < q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w < 1.05:
+            raise ValueError("Invalid pose quaternion")
+        yaw = math.atan2(2*(q.w*q.z + q.x*q.y), 1-2*(q.y*q.y + q.z*q.z))
+        rows.append([stamp - offset, pose.position.x, pose.position.y, yaw])
+    a = np.asarray(rows, dtype=float)
+    if len(a) < 2 or not np.isfinite(a).all() or np.any(np.diff(a[:, 0]) <= 0):
+        raise ValueError("Need finite, strictly increasing pose samples")
+    a[:, 3] = np.unwrap(a[:, 3])
+    return a
+
+
+def sample(a, t, max_gap=0.15):
+    right = np.clip(np.searchsorted(a[:, 0], t), 1, len(a) - 1)
+    valid = (t >= a[0, 0]) & (t <= a[-1, 0]) & (a[right, 0] - a[right-1, 0] <= max_gap)
+    values = np.column_stack([np.interp(t, a[:, 0], v) for v in a[:, 1:].T])
+    return values, valid
+
+
+def align(values, origin):
+    """One initial rigid transform only. Never fit a complete trajectory."""
+    angle = origin[2] - values[0, 2]
+    c, s = np.cos(angle), np.sin(angle)
+    return (values[:, :2] - values[0, :2]) @ np.array([[c, s], [-s, c]]) + origin[:2]
+
+
+def evaluate(data, gt_topic, offset=0.0):
+    ref, gt = poses(data[REF]), poses(data[gt_topic], offset)
+    start, end = ref[0, 0], ref[-1, 0]
+    if end - start < 0.2:
+        raise ValueError("Reference trajectory too short")
+    t = np.linspace(start, end, round((end-start)*50)+1)
+    refv, ok = sample(ref, t)
+    gtv, good = sample(gt, t)
+    ok &= good
+    if not ok[0] or not ok[-1] or np.mean(ok) < 0.95:
+        raise ValueError(f"Missing endpoints or insufficient GT/reference coverage: {ok.mean():.1%}")
+    # The reference origin is fixed at arm time. Use odometry if available to
+    # preserve an initial tracking error instead of fitting it away.
+    origin = refv[0]
+    if data.get("/odom"):
+        ov, valid = sample(poses(data["/odom"]), t)
+        if valid[0]:
+            origin = ov[0]
+    xy = align(gtv, origin)
+    xy[~ok] = np.nan
+    err = np.linalg.norm(xy - refv[:, :2], axis=1)
+    pairs = ok[:-1] & ok[1:]
+    # Integrate only adjacent valid samples. Do not bridge occlusions.
+    iae = trapezoid(np.where(ok, err, 0.0), x=np.r_[0.0, np.cumsum(np.diff(t) * pairs)])
+    def rms(x):
+        return float(np.sqrt(np.mean(np.square(x))))
+    result = dict(rmse_m=rms(err[ok]), max_m=float(np.nanmax(err)), iae_m_s=float(iae),
+                  coverage=float(ok.mean()), duration_s=float(end-start), gt_offset_s=offset)
+    odom_err = {}
+    for key in ("/odom", "/odom/raw"):
+        if data.get(key):
+            vals, valid = sample(poses(data[key]), t)
+            valid &= ok
+            if valid[0] and valid[-1] and valid.mean() >= 0.95:
+                e = np.linalg.norm(align(vals, origin) - xy, axis=1)
+                odom_err[key] = (e, valid)
+                result[key] = dict(rmse_m=rms(e[valid]), final_drift_m=float(e[-1]), coverage=float(valid.mean()))
+    if len(odom_err) == 2:
+        a, b = odom_err["/odom"], odom_err["/odom/raw"]
+        valid = a[1] & b[1]
+        baseline = rms(b[0][valid])
+        result["odom_rmse_reduction_pct"] = 100*(1-rms(a[0][valid])/baseline) if baseline > 1e-9 else None
+    lat = [m.data for stamp, m in data.get(LAT, []) if start <= stamp <= end and np.isfinite(m.data)]
+    result["latency_ms"] = dict(count=len(lat), median=float(np.median(lat)),
+                                p95=float(np.percentile(lat, 95)), max=float(max(lat))) if lat else None
+    return result, (t-start, xy[:, 0], xy[:, 1], refv[:, 0], refv[:, 1], err)
+
+
+def score_bag(path, gt_topic, gt_path=None, offset=0.0):
+    data = read_ros2_bag_topics(path, [REF, "/odom", "/odom/raw", LAT, gt_topic])
+    if gt_path:
+        data[gt_topic] = read_ros2_bag_topics(gt_path, [gt_topic])[gt_topic]
+    return evaluate(data, gt_topic, offset)
+
+
+def main():
+    p = argparse.ArgumentParser(description="Score complete A/B trials on a common 50 Hz grid.")
+    for key in ("nocomp", "comp"):
+        p.add_argument(f"--{key}-bag", required=True)
+        p.add_argument(f"--{key}-gt-bag")
+        p.add_argument(f"--{key}-gt-offset", type=float, help="Seconds subtracted from camera stamps")
+    p.add_argument("--gt-topic", default="/gt/pose")
     p.add_argument("--out", default="closed_loop_ab_result.png")
     args = p.parse_args()
-
-    t_no, x_no, y_no, xr_no, yr_no = load_xy_from_bag(args.nocomp_bag, args.gt_topic)
-    t_cp, x_cp, y_cp, xr_cp, yr_cp = load_xy_from_bag(args.comp_bag, args.gt_topic)
-
-    ep_no = np.hypot(x_no - xr_no, y_no - yr_no)
-    ep_cp = np.hypot(x_cp - xr_cp, y_cp - yr_cp)
-    rmse_no, rmse_cp = float(np.sqrt(np.mean(ep_no**2))), float(np.sqrt(np.mean(ep_cp**2)))
-    drop = (1.0 - rmse_cp / max(1e-9, rmse_no)) * 100.0
-
-    print(f"No-Comp RMSE : {rmse_no:.4f} m (Max={np.max(ep_no):.4f} m, IAE={np.trapezoid(ep_no, t_no):.3f} m*s)")
-    print(f"ASMC+Comp RMSE: {rmse_cp:.4f} m (Max={np.max(ep_cp):.4f} m, IAE={np.trapezoid(ep_cp, t_cp):.3f} m*s)")
-    print(f"Error Reduction: {drop:.1f}%")
+    results, traces = {}, []
+    for key in ("nocomp", "comp"):
+        gtpath = getattr(args, key+"_gt_bag")
+        offset = getattr(args, key+"_gt_offset")
+        if gtpath and offset is None:
+            p.error("Specify verified --"+key+"-gt-offset for a separate bag (0 for synchronized clocks)")
+        results[key], trace = score_bag(getattr(args, key+"_bag"), args.gt_topic, gtpath, offset or 0.)
+        traces.append(trace)
+    (t_no, x_no, y_no, xr_no, yr_no, ep_no), (t_cp, x_cp, y_cp, xr_cp, yr_cp, ep_cp) = traces
+    if abs(t_no[-1] - t_cp[-1]) > 0.1:
+        raise ValueError("Mismatched trial durations. Check for incomplete trials.")
+    # Same prescribed path modulo the starting pose.
+    def canonical(x, y):
+        z = (x - x[0]) + 1j*(y - y[0])
+        return z * np.exp(-1j*np.angle(z[1]))
+    if np.max(np.abs(canonical(xr_no, yr_no)
+                     - np.interp(t_no, t_cp, canonical(xr_cp, yr_cp)))) > 0.03:
+        raise ValueError("Reference paths differ. Do not compare different tasks.")
+    rmse_no, rmse_cp = results["nocomp"]["rmse_m"], results["comp"]["rmse_m"]
+    drop = (1 - rmse_cp/rmse_no)*100 if rmse_no > 1e-9 else None
+    results["rmse_reduction_pct"] = drop
+    report = json.dumps(results, indent=2, allow_nan=False)
+    print(report)
+    Path(args.out).parent.mkdir(exist_ok=True, parents=True)
+    Path(args.out).with_suffix(".json").write_text(report)
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.5, 4.8), dpi=220)
+    # Display each trajectory in its own initial reference frame.
+    def rotate(x, y, xr, yr):
+        z = ((x - xr[0]) + 1j*(y - yr[0])) * np.exp(-1j*np.angle((xr[1]-xr[0])+1j*(yr[1]-yr[0])))
+        return z.real, z.imag
+    x_no, y_no = rotate(x_no, y_no, xr_no, yr_no)
+    x_cp, y_cp = rotate(x_cp, y_cp, xr_cp, yr_cp)
+    xr_cp, yr_cp = rotate(xr_cp, yr_cp, xr_cp, yr_cp)
     ax1.plot(xr_cp, yr_cp, "k-", lw=2.0, label="Reference")
     ax1.plot(x_no, y_no, "--", lw=1.6, label=f"No Comp (RMSE={rmse_no:.3f}m)")
     ax1.plot(x_cp, y_cp, "-", lw=1.8, label=f"ASMC + Slip Comp (RMSE={rmse_cp:.3f}m)")
@@ -76,7 +167,7 @@ def main() -> None:
     ax2.set_ylabel("Euclidean Error e_p (m)")
     ax2.grid(True, alpha=0.4)
     ax2.legend()
-    ax2.set_title(f"Tracking Error (RMSE Drop: {drop:.1f}%)")
+    ax2.set_title(f"Tracking Error (RMSE Drop: {drop:.1f}%)" if drop is not None else "Tracking Error")
 
     fig.tight_layout()
     fig.savefig(Path(args.out), dpi=220)

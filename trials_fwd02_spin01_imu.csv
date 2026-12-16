@@ -1,0 +1,13 @@
+kind,bag,signed_m_or_deg
+line,bags/fwd02_runs/F1,2
+line,bags/fwd02_runs/R1,-2
+line,bags/fwd02_runs/F2,2
+line,bags/fwd02_runs/R2,-2
+line,bags/fwd02_runs/F3,2
+line,bags/fwd02_runs/R3,-2
+spin,bags/spin01_runs/CCW1,361.2700
+spin,bags/spin01_runs/CW1,-359.8800
+spin,bags/spin01_runs/CCW2,361.9300
+spin,bags/spin01_runs/CW2,-367.1200
+spin,bags/spin01_runs/CCW3,364.0400
+spin,bags/spin01_runs/CW3,-355.6200

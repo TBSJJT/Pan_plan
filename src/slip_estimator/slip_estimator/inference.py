@@ -18,6 +18,9 @@ from typing import Deque, Optional, Tuple
 import numpy as np
 import onnxruntime as ort
 
+from delivery_base.slip import MIN_SPEED
+from slip_estimator.provenance import validate_export
+
 GRAVITY = 9.80665
 
 
@@ -42,6 +45,8 @@ class OnnxSlipEngine:
         dt: float = 0.02,
         min_moving_speed_mps: float = 0.04,
         output_ema_alpha: float = 0.75,
+        require_real: bool = False,
+        wheel_radius_m: float = 0.05,
     ) -> None:
         self.model_type = model_type.lower()
         if self.model_type not in ("gru", "narx"):
@@ -60,6 +65,9 @@ class OnnxSlipEngine:
         self.v_eps = 0.05 * self.v0
 
         scaler = json.loads(Path(scaler_path).read_text(encoding="utf-8"))
+        if require_real:
+            validate_export(self.model_type, model_path, scaler, track_width_m,
+                            wheel_radius_m, skid_steer_chi, dt)
         self.narx_d_u = int(scaler.get("narx_d_u", 3))
         self.narx_d_y = int(scaler.get("narx_d_y", 3))
         self.narx_mean = np.asarray(scaler["narx_mean"], dtype=np.float32)
@@ -69,6 +77,9 @@ class OnnxSlipEngine:
         self.gru_mean = np.asarray(scaler["gru_mean"], dtype=np.float32)
         self.gru_std = np.asarray(scaler["gru_std"], dtype=np.float32)
 
+        for m, sd, dim in ((self.narx_mean, self.narx_std, 4), (self.gru_mean, self.gru_std, 10)):
+            if m.shape != (dim,) or sd.shape != (dim,) or not np.isfinite(m).all() or not np.all(np.isfinite(sd) & (sd > 0)):
+                raise ValueError("Invalid scaler")
         # Single-thread CPU execution avoids thread-pool wakeup overhead on tiny (<20 KB) models
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1
@@ -161,14 +172,17 @@ class OnnxSlipEngine:
             self._u_hist.appendleft(u_n)
             feat = np.concatenate(list(self._u_hist) + list(self._y_hist), axis=0).reshape(1, -1)
             raw_pred = self.session.run(None, {"narx_feat": feat})[0][0].astype(np.float32)
-            self._y_hist.appendleft(np.clip(raw_pred, -0.90, 0.90))
+            self._y_hist.appendleft(np.clip(raw_pred, -0.99, 1.0))
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
+        if not np.isfinite(raw_pred).all():
+            self.reset()
+            raise ValueError("Non-finite model output")
         # Physical safety clamp
         pred = np.array(
             [
-                max(-0.85, min(0.85, float(raw_pred[0]))),
-                max(-0.85, min(0.85, float(raw_pred[1]))),
+                max(-0.99, min(1.0, float(raw_pred[0]))),
+                max(-0.99, min(1.0, float(raw_pred[1]))),
                 max(-0.55, min(0.55, float(raw_pred[2]))),
             ],
             dtype=np.float32,
@@ -188,6 +202,11 @@ class OnnxSlipEngine:
         else:
             a = self.output_ema_alpha
             self._ema_out = a * pred + (1.0 - a) * self._ema_out
+
+        # Never reuse EMA through a zero crossing or a stopped wheel.
+        for i, speed in enumerate((v_r, v_l, v_w)):
+            if abs(speed) < max(MIN_SPEED, self.min_moving_speed_mps):
+                self._ema_out[i] = 0.0
 
         return SlipInferenceResult(
             s_r=float(self._ema_out[0]),

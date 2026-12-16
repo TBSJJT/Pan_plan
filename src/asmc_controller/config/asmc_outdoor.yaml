@@ -8,8 +8,9 @@ asmc_controller_node:
     nav2_lookahead_m: 0.55
     nav2_goal_tolerance_m: 0.20
 
-    enable_slip_compensation: true
-    slip_timeout_s: 0.25
+    enable_slip_compensation: false
+    feedback_timeout_s: 0.12
+    slip_timeout_s: 0.12
 
     wheel_radius_m: 0.140
     track_width_m: 0.650

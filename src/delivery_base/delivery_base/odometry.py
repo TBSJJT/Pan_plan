@@ -8,6 +8,7 @@ from collections import deque
 import math
 from typing import Deque, Optional, Tuple
 
+from delivery_base.slip import MIN_SPEED, MAX_BETA, bounded_gain
 from delivery_base.models import (
     ImuSample,
     OdometrySample,
@@ -100,9 +101,9 @@ class WheelSpeedDifferentiator:
     def __init__(
         self,
         encoder_ppr: float = 1560.0,
-        wheel_radius_m: float = 0.050,
-        half_track_m: float = 0.133,
-        skid_chi: float = 1.0,
+        wheel_radius_m: float = 0.04918,
+        half_track_m: float = 0.125,
+        skid_chi: float = 1.612,
         window_frames: int = 3,
     ) -> None:
         self.encoder_ppr = encoder_ppr
@@ -172,8 +173,7 @@ class OdometryIntegrator:
     四驱橡胶轮滑移转向二维中点法里程计积分器：
       - 无滑移补偿（slip=None）：v_x = (v_R + v_L) / 2, v_y = 0
       - 接入 /slip_est (s_r, s_l, beta) 后：
-          v_R_true = v_R * (1 - s_r)
-          v_L_true = v_L * (1 - s_l)
+          v_R/L_true = v_R/L * bounded_gain(v_R/L, s_R/L)
           v_x      = 0.5 * (v_R_true + v_L_true)
           v_y      = v_x * tan(beta)
     航向直接采用 STM32 Mahony 绝对航向角（无二次积分累积漂移）。
@@ -183,9 +183,11 @@ class OdometryIntegrator:
         self,
         use_imu_angular_velocity: bool = True,
         max_interval: float = 0.5,
+        track_width_m: float = 0.250,
     ) -> None:
         self.use_imu_angular_velocity = use_imu_angular_velocity
         self.max_interval = max_interval
+        self.track_width_m = track_width_m
         self.x = 0.0
         self.y = 0.0
         self.yaw = 0.0
@@ -208,18 +210,19 @@ class OdometryIntegrator:
         slip: Optional[SlipEstimate] = None,
     ) -> OdometrySample:
         if slip is not None:
-            sr = max(-0.95, min(0.95, slip.s_r))
-            sl = max(-0.95, min(0.95, slip.s_l))
-            beta = max(-0.785, min(0.785, slip.beta_rad))
-            vr_true = wheels.v_right_mps * (1.0 - sr)
-            vl_true = wheels.v_left_mps * (1.0 - sl)
+            beta = max(-MAX_BETA, min(MAX_BETA, slip.beta_rad))
+            vr_true = wheels.v_right_mps * bounded_gain(wheels.v_right_mps, slip.s_r)
+            vl_true = wheels.v_left_mps * bounded_gain(wheels.v_left_mps, slip.s_l)
             vx_body = 0.5 * (vr_true + vl_true)
-            vy_body = vx_body * math.tan(beta)
+            vy_body = vx_body * math.tan(beta) if abs(vx_body) >= MIN_SPEED else 0.0
         else:
             vx_body = wheels.linear_x_wheel
             vy_body = 0.0
 
         angular_z = imu.yaw_rate if self.use_imu_angular_velocity else wheels.angular_z_wheel
+
+        if slip is not None and not self.use_imu_angular_velocity:
+            angular_z = (vr_true - vl_true) / self.track_width_m
 
         if not self._initialized:
             self.yaw = imu.yaw_rad

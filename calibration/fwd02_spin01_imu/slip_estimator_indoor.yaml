@@ -1,0 +1,15 @@
+slip_estimator_node:
+  ros__parameters:
+    model_type: gru
+    model_path: ''
+    scaler_path: ''
+    wheel_radius_m: 0.04917565704543603
+    track_width_m: 0.25
+    skid_steer_chi: 1.6123489419496218
+    rate_hz: 50.0
+    min_moving_speed_mps: 0.04
+    output_ema_alpha: 0.75
+    wheel_states_topic: /wheel_states
+    imu_topic: /imu/data_raw
+    slip_est_topic: /slip_est
+    latency_topic: /slip_est/latency_ms

@@ -20,14 +20,14 @@
                 <right_joint>RightFront_wheel_joint</right_joint>
                 <right_joint>RightBack_wheel_joint</right_joint>
 
-                <!-- 下位机给出的半轮距为 0.133 m，因此左右全轮距为 0.266 m。
+                <!-- 2026-12-15 实测半轮距为 0.125 m，左右全轮距为 0.250 m。
                      每对轮必须分别设置，第二项不能省略，否则使用插件默认值。
                      此处为左右轮距，不是前后轴距。 -->
-                <wheel_separation>0.266</wheel_separation>
-                <wheel_separation>0.266</wheel_separation>
-                <!-- 模型圆柱半径为 0.04 m；前后两对轮的直径均为 0.08 m。 -->
-                <wheel_diameter>0.08</wheel_diameter>
-                <wheel_diameter>0.08</wheel_diameter>
+                <wheel_separation>0.250</wheel_separation>
+                <wheel_separation>0.250</wheel_separation>
+                <!-- 100 mm 橡胶胎有效滚动直径约 0.09836 m（R_eff=0.04918 m）。 -->
+                <wheel_diameter>0.09836</wheel_diameter>
+                <wheel_diameter>0.09836</wheel_diameter>
 
                 <!-- 最大轮轴扭矩，单位 N·m；保留原有驱动限制。 -->
                 <max_wheel_torque>20.0</max_wheel_torque>

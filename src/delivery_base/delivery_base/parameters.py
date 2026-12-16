@@ -44,10 +44,10 @@ class BridgeConfig:
 
     # 尺度无关几何参数（100 mm 橡胶胎四驱滑移转向，迁移室外大车时只改 YAML）
     encoder_ppr: float = 1560.0
-    wheel_radius_m: float = 0.050
-    track_width_m: float = 0.266
-    wheelbase_m: float = 0.206
-    skid_steer_chi: float = 1.00
+    wheel_radius_m: float = 0.04918
+    track_width_m: float = 0.250
+    wheelbase_m: float = 0.205
+    skid_steer_chi: float = 1.612
     vel_diff_window_frames: int = 3
 
     # 速度限幅
@@ -63,7 +63,7 @@ class BridgeConfig:
     gyro_z_deadband: float = 0.01
 
     # 滑移补偿里程计开关
-    use_slip_compensation_in_odom: bool = True
+    use_slip_compensation_in_odom: bool = False
     slip_timeout: float = 0.25
 
     # 诊断日志

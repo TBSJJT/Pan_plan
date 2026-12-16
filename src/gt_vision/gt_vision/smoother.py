@@ -37,6 +37,8 @@ def rot_matrix_to_planar_xy_yaw(
     t_cam_tag: Tuple[float, float, float],
     q_cam_tag: Tuple[float, float, float, float],
     tag_yaw_offset_rad: float = 0.0,
+    tag_x_m: float = 0.0,
+    tag_y_m: float = 0.0,
 ) -> Tuple[float, float, float]:
     """
     Project overhead camera-frame tag pose (X right, Y down, Z forward-to-floor)
@@ -57,7 +59,8 @@ def rot_matrix_to_planar_xy_yaw(
     # Heading of tag +X axis projected onto ground plane
     yaw_g = math.atan2(float(R_ground_tag[1, 0]), float(R_ground_tag[0, 0]))
     yaw_g = normalize_angle(yaw_g + tag_yaw_offset_rad)
-    return x_g, y_g, yaw_g
+    c, s = math.cos(yaw_g), math.sin(yaw_g)
+    return x_g - c * tag_x_m + s * tag_y_m, y_g - s * tag_x_m - c * tag_y_m, yaw_g
 
 
 @dataclass(frozen=True)
@@ -132,11 +135,11 @@ class SavitzkyGolayPoseDifferentiator:
         if self._buf and (stamp_sec - self._buf[-1][0]) > self.max_gap_sec:
             self._buf.clear()
             self._last_unwrapped_yaw = None
-        self._vel_ema = None
+            self._vel_ema = None
 
         # Reject duplicate or non-monotonic timestamps
         if self._buf and stamp_sec <= self._buf[-1][0] + 1e-6:
-            return self._estimate_current()
+            return self._latest
 
         if self._last_unwrapped_yaw is None:
             yaw_unwrapped = yaww
@@ -146,7 +149,8 @@ class SavitzkyGolayPoseDifferentiator:
         self._last_unwrapped_yaw = yaw_unwrapped
 
         self._buf.append((stamp_sec, xw, yw, yaw_unwrapped))
-        return self._estimate_current()
+        self._latest = self._estimate_current()
+        return self._latest
 
     def _estimate_current(self) -> GroundTruthSample:
         t_now, x_last, y_last, yaw_last = self._buf[-1]

@@ -9,13 +9,14 @@ asmc_controller_node:
     nav2_goal_tolerance_m: 0.08
 
     # 消融实验一键开关（true = 带滑移估计补偿；false = 无滑移补偿基线）
-    enable_slip_compensation: true
-    slip_timeout_s: 0.25
+    enable_slip_compensation: false
+    feedback_timeout_s: 0.12
+    slip_timeout_s: 0.12
 
     # 尺度无关底盘几何参数（室内 100mm 橡胶胎四驱车）
-    wheel_radius_m: 0.050
-    track_width_m: 0.266
-    skid_steer_chi: 1.00
+    wheel_radius_m: 0.04918
+    track_width_m: 0.250
+    skid_steer_chi: 1.612  # spin01 IMU, provisional
 
     # 控制频率与速度限幅
     rate_hz: 50.0

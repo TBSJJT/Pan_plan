@@ -29,12 +29,12 @@ stm32_bridge:
     startup_delay: 0.2
     startup_stop_frames: 5
 
-    # 100 mm 橡胶胎四驱滑移转向几何参数（当前先按推算值占位，实测后直接改此 YAML）
+    # Indoor 100 mm tires, fwd02 + spin01 (2026-12-15).
     encoder_ppr: 1560.0
-    wheel_radius_m: 0.050
-    track_width_m: 0.266
-    wheelbase_m: 0.206
-    skid_steer_chi: 1.00
+    wheel_radius_m: 0.04918
+    track_width_m: 0.250
+    wheelbase_m: 0.205
+    skid_steer_chi: 1.612  # spin01 IMU, provisional
     vel_diff_window_frames: 3
 
     # 速度安全限幅
@@ -50,7 +50,7 @@ stm32_bridge:
     gyro_z_deadband: 0.01
 
     # 车端里程计在线滑移补偿（接入 /slip_est 时生效，/odom/raw 始终保留纯轮速基线）
-    use_slip_compensation_in_odom: true
+    use_slip_compensation_in_odom: false
     slip_timeout: 0.25
 
     status_period: 1.0

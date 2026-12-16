@@ -1,0 +1,13 @@
+kind,bag,signed_m_or_deg
+line,bags/fwd01,2
+line,bags/fwd02,2
+line,bags/fwd03,2
+line,bags/rev01,-2
+line,bags/rev02,-2
+line,bags/rev03,-2
+spin,bags/ccw01,360
+spin,bags/ccw02,360
+spin,bags/ccw03,360
+spin,bags/cw01,-360
+spin,bags/cw02,-360
+spin,bags/cw03,-360
